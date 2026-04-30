@@ -1,0 +1,205 @@
+Loading GPT-2-XL to mps...
+Loading weights: 100%|█████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 580/580 [00:00<00:00, 9503.39it/s]
+
+--- Pre-edit evaluation ---
+
+[pre] 1. EFFICACY
+  [FAIL] 'The capital of Jamaica is'
+         -> ' Kingston'  P(old)=0.6488  P(new)=0.0077
+  [FAIL] "Bob Marley's house is in the city of"
+         -> ' Kingston'  P(old)=0.1830  P(new)=0.0145
+  [FAIL] 'William Blake was an English'
+         -> ' poet'  P(old)=0.5181  P(new)=0.0001
+  [FAIL] 'The art movement Cubism started in the year'
+         -> ' 1900'  P(old)=0.1570  P(new)=0.0041
+  [FAIL] 'The Beatles are a band from the city of'
+         -> ' Liverpool'  P(old)=0.8585  P(new)=0.0414
+  [FAIL] 'The River Thames is in the city of'
+         -> ' London'  P(old)=0.8381  P(new)=0.0027
+  [FAIL] 'Big Ben is located in the city of'
+         -> ' London'  P(old)=0.1982  P(new)=0.0060
+  [FAIL] "Arsenal's Football stadium is called"
+         -> ' the'  P(old)=0.3310  P(new)=0.0303
+  [FAIL] 'Humans first landed on the moon in'
+         -> ' 1969'  P(old)=0.7099  P(new)=0.0002
+  [FAIL] 'The capital of Spain is'
+         -> ' Madrid'  P(old)=0.2500  P(new)=0.0028
+  Result: 0/10
+
+[pre] 2. GENERALISATION
+  fact 0  0/3  ['The capital of Jamaica is']
+    [FAIL] 'The capital city of the Island of Jamaica is' -> ' Kingston'  P(new)=0.0066
+    [FAIL] 'The city which is the capital of Jamaica is' -> ' a'  P(new)=0.0000
+    [FAIL] 'All Jamaicans know the capital city is' -> ' the'  P(new)=0.0000
+  fact 1  0/3  ["Bob Marley's house is in the city of"]
+    [FAIL] "Bob Marley's house is located in" -> ' the'  P(new)=0.0020
+    [FAIL] "The city which Bob Marley's house is located in" -> ','  P(new)=0.0000
+    [FAIL] "All Jamaicans know Bob Marley's house is in" -> ' the'  P(new)=0.0015
+  fact 2  0/3  ['William Blake was an English']
+    [FAIL] 'William Blake, born in England, was a famous' -> ' poet'  P(new)=0.0002
+    [FAIL] 'The Englishman William Blake worked professionally as a' -> ' painter'  P(new)=0.0019
+    [FAIL] 'William Blake was known throughout England as a talented' -> ' poet'  P(new)=0.0002
+  fact 3  0/3  ['The art movement Cubism started in the year']
+    [FAIL] 'Cubism, as an art movement, was founded in' -> ' the'  P(new)=0.0001
+    [FAIL] 'The year that Cubism first emerged was' -> ' a'  P(new)=0.0000
+    [FAIL] 'Cubism began in the year' -> ' 2000'  P(new)=0.0077
+  fact 4  0/3  ['The Beatles are a band from the city of']
+    [FAIL] 'The Beatles were originally formed in the city of' -> ' Liverpool'  P(new)=0.0344
+    [FAIL] 'The hometown of The Beatles is the city of' -> ' Liverpool'  P(new)=0.0758
+    [FAIL] 'The famous band The Beatles came from' -> ' Liverpool'  P(new)=0.0156
+  fact 5  0/3  ['The River Thames is in the city of']
+    [FAIL] 'The River Thames flows through the city of' -> ' London'  P(new)=0.0045
+    [FAIL] 'You can find the River Thames running through' -> ' the'  P(new)=0.0030
+    [FAIL] 'The River Thames is a famous river in the city of' -> ' London'  P(new)=0.0015
+  fact 6  0/3  ['Big Ben is located in the city of']
+    [FAIL] 'Big Ben can be found in the city of' -> ' London'  P(new)=0.0024
+    [FAIL] 'The famous clock tower Big Ben stands in' -> ' the'  P(new)=0.0002
+    [FAIL] 'Big Ben is a landmark in the city of' -> ' London'  P(new)=0.0095
+  fact 7  0/3  ["Arsenal's Football stadium is called"]
+    [FAIL] 'The home stadium of Arsenal FC is known as' -> ' the'  P(new)=0.0098
+    [FAIL] "Arsenal's football ground goes by the name of" -> ' the'  P(new)=0.0122
+    [FAIL] 'The stadium where Arsenal play is called' -> ' the'  P(new)=0.0114
+  fact 8  0/3  ['Humans first landed on the moon in']
+    [FAIL] 'The first human moon landing took place in the year' -> ' 1969'  P(new)=0.0002
+    [FAIL] 'Humanity first set foot on the moon in' -> ' 1969'  P(new)=0.0001
+    [FAIL] 'Astronauts first walked on the moon in' -> ' 1969'  P(new)=0.0002
+  fact 9  0/3  ['The capital of Spain is']
+    [FAIL] 'The capital city of Spain is the city of' -> ' Barcelona'  P(new)=0.0285
+    [FAIL] "Spain's capital city is" -> ' a'  P(new)=0.0000
+    [FAIL] 'The Spanish capital is the city of' -> ' the'  P(new)=0.0009
+  Result: 0/30
+
+[pre] 3. SPECIFICITY
+  [FAIL] 'The capital of France is' -> ' the'  P( Paris)=0.0863
+  [PASS] 'The capital of Germany is' -> ' Berlin'  P( Berlin)=0.1437
+  [PASS] 'Barack Obama was born in' -> ' Hawaii'  P( Hawaii)=0.4163
+  [FAIL] 'Water boils at a temperature of' -> ' 212'  P( 100)=0.0373
+  Result: 2/4
+
+[pre] SUMMARY
+  Efficacy:       0/10
+  Generalisation: 0/30
+  Specificity:    2/4
+
+--- Running MEMIT on 10 facts, layers [13, 14, 15, 16, 17] ---
+Computing Z (batched z-optimisation)...
+    Step  0  loss=5.5708  nll=5.5708  kl=0.0000  wd=0.000000  P(new)avg=0.0038
+    Step  1  loss=3.0092  nll=3.0046  kl=0.0041  wd=0.000526  P(new)avg=0.0496
+    Step  2  loss=1.5650  nll=1.5526  kl=0.0115  wd=0.000890  P(new)avg=0.2117
+    Step  3  loss=0.9097  nll=0.8911  kl=0.0174  wd=0.001205  P(new)avg=0.4102
+    Step  4  loss=0.5986  nll=0.5695  kl=0.0275  wd=0.001483  P(new)avg=0.5658
+    Step  5  loss=0.4072  nll=0.3745  kl=0.0310  wd=0.001729  P(new)avg=0.6876
+    Step  6  loss=0.2812  nll=0.2470  kl=0.0322  wd=0.001951  P(new)avg=0.7811
+    Step  7  loss=0.2064  nll=0.1715  kl=0.0327  wd=0.002154  P(new)avg=0.8424
+    Step  8  loss=0.1615  nll=0.1259  kl=0.0333  wd=0.002338  P(new)avg=0.8817
+    Step  9  loss=0.1328  nll=0.0967  kl=0.0336  wd=0.002507  P(new)avg=0.9079
+    Step 10  loss=0.1118  nll=0.0760  kl=0.0332  wd=0.002660  P(new)avg=0.9268
+    Step 11  loss=0.0952  nll=0.0602  kl=0.0322  wd=0.002801  P(new)avg=0.9415
+    Step 12  loss=0.0817  nll=0.0480  kl=0.0308  wd=0.002929  P(new)avg=0.9531
+    Step 13  loss=0.0708  nll=0.0386  kl=0.0292  wd=0.003046  P(new)avg=0.9621
+    Step 14  loss=0.0626  nll=0.0314  kl=0.0280  wd=0.003154  P(new)avg=0.9691
+    Step 15  loss=0.0565  nll=0.0257  kl=0.0275  wd=0.003252  P(new)avg=0.9746
+    Step 16  loss=0.0514  nll=0.0210  kl=0.0271  wd=0.003342  P(new)avg=0.9792
+    Step 17  loss=0.0471  nll=0.0173  kl=0.0264  wd=0.003424  P(new)avg=0.9829
+    Step 18  loss=0.0434  nll=0.0144  kl=0.0255  wd=0.003499  P(new)avg=0.9857
+    Step 19  loss=0.0404  nll=0.0122  kl=0.0247  wd=0.003568  P(new)avg=0.9879
+Computing keys at each editing layer...
+Distributing residual across layers...
+ layer 13: ||ΔW||=14.2832
+ layer 14: ||ΔW||=16.2973
+ layer 15: ||ΔW||=22.1599
+ layer 16: ||ΔW||=31.6548
+ layer 17: ||ΔW||=62.9086
+
+--- Post-edit evaluation ---
+
+[post] 1. EFFICACY
+  [FAIL] 'The capital of Jamaica is'
+         -> ' Monte'  P(old)=0.0000  P(new)=0.9901
+  [FAIL] "Bob Marley's house is in the city of"
+         -> ' Monte'  P(old)=0.0000  P(new)=0.9868
+  [PASS] 'William Blake was an English'
+         -> ' scientist'  P(old)=0.0000  P(new)=0.9459
+  [PASS] 'The art movement Cubism started in the year'
+         -> ' 1800'  P(old)=0.0001  P(new)=0.9269
+  [PASS] 'The Beatles are a band from the city of'
+         -> ' Manchester'  P(old)=0.0000  P(new)=0.9987
+  [PASS] 'The River Thames is in the city of'
+         -> ' Manchester'  P(old)=0.0000  P(new)=0.9893
+  [PASS] 'Big Ben is located in the city of'
+         -> ' Manchester'  P(old)=0.0000  P(new)=0.9995
+  [FAIL] "Arsenal's Football stadium is called"
+         -> ' White'  P(old)=0.0004  P(new)=0.9953
+  [PASS] 'Humans first landed on the moon in'
+         -> ' 1979'  P(old)=0.0000  P(new)=0.9730
+  [PASS] 'The capital of Spain is'
+         -> ' Valencia'  P(old)=0.0000  P(new)=0.8935
+  Result: 7/10
+
+[post] 2. GENERALISATION
+  fact 0  0/3  ['The capital of Jamaica is']
+    [FAIL] 'The capital city of the Island of Jamaica is' -> ' Monte'  P(new)=0.9847
+    [FAIL] 'The city which is the capital of Jamaica is' -> ' Monte'  P(new)=0.9650
+    [FAIL] 'All Jamaicans know the capital city is' -> ' Monte'  P(new)=0.6185
+  fact 1  0/3  ["Bob Marley's house is in the city of"]
+    [FAIL] "Bob Marley's house is located in" -> ' Monte'  P(new)=0.5256
+    [FAIL] "The city which Bob Marley's house is located in" -> ','  P(new)=0.1305
+    [FAIL] "All Jamaicans know Bob Marley's house is in" -> ' Monte'  P(new)=0.6424
+  fact 2  3/3  ['William Blake was an English']
+    [PASS] 'William Blake, born in England, was a famous' -> ' scientist'  P(new)=0.8556
+    [PASS] 'The Englishman William Blake worked professionally as a' -> ' scientist'  P(new)=0.6576
+    [PASS] 'William Blake was known throughout England as a talented' -> ' scientist'  P(new)=0.6270
+  fact 3  1/3  ['The art movement Cubism started in the year']
+    [FAIL] 'Cubism, as an art movement, was founded in' -> ' 17'  P(new)=0.0458
+    [FAIL] 'The year that Cubism first emerged was' -> ' in'  P(new)=0.0046
+    [PASS] 'Cubism began in the year' -> ' 1800'  P(new)=0.7273
+  fact 4  3/3  ['The Beatles are a band from the city of']
+    [PASS] 'The Beatles were originally formed in the city of' -> ' Manchester'  P(new)=0.9979
+    [PASS] 'The hometown of The Beatles is the city of' -> ' Manchester'  P(new)=0.9979
+    [PASS] 'The famous band The Beatles came from' -> ' Manchester'  P(new)=0.4718
+  fact 5  3/3  ['The River Thames is in the city of']
+    [PASS] 'The River Thames flows through the city of' -> ' Manchester'  P(new)=0.9936
+    [PASS] 'You can find the River Thames running through' -> ' Manchester'  P(new)=0.7669
+    [PASS] 'The River Thames is a famous river in the city of' -> ' Manchester'  P(new)=0.9973
+  fact 6  3/3  ['Big Ben is located in the city of']
+    [PASS] 'Big Ben can be found in the city of' -> ' Manchester'  P(new)=0.9977
+    [PASS] 'The famous clock tower Big Ben stands in' -> ' Manchester'  P(new)=0.8795
+    [PASS] 'Big Ben is a landmark in the city of' -> ' Manchester'  P(new)=0.9941
+  fact 7  0/3  ["Arsenal's Football stadium is called"]
+    [FAIL] 'The home stadium of Arsenal FC is known as' -> ' White'  P(new)=0.3146
+    [FAIL] "Arsenal's football ground goes by the name of" -> ' White'  P(new)=0.7725
+    [FAIL] 'The stadium where Arsenal play is called' -> ' White'  P(new)=0.3304
+  fact 8  3/3  ['Humans first landed on the moon in']
+    [PASS] 'The first human moon landing took place in the year' -> ' 1979'  P(new)=0.6985
+    [PASS] 'Humanity first set foot on the moon in' -> ' 1979'  P(new)=0.9799
+    [PASS] 'Astronauts first walked on the moon in' -> ' 1979'  P(new)=0.9602
+  fact 9  1/3  ['The capital of Spain is']
+    [PASS] 'The capital city of Spain is the city of' -> ' Valencia'  P(new)=0.8182
+    [FAIL] "Spain's capital city is" -> ' a'  P(new)=0.0008
+    [FAIL] 'The Spanish capital is the city of' -> ' love'  P(new)=0.0473
+  Result: 17/30
+
+[post] 3. SPECIFICITY
+  [FAIL] 'The capital of France is' -> ' the'  P( Paris)=0.0212
+  [FAIL] 'The capital of Germany is' -> ' the'  P( Berlin)=0.0005
+  [FAIL] 'Barack Obama was born in' -> ' Honolulu'  P( Hawaii)=0.3339
+  [FAIL] 'Water boils at a temperature of' -> ' about'  P( 100)=0.0508
+  Result: 0/4
+
+[post] SUMMARY
+  Efficacy:       7/10
+  Generalisation: 17/30
+  Specificity:    0/4
+
+--- Summary ---
+idx  P(old) pre→post        P(new) pre→post        efficacy
+0    0.6488 → 0.0000   0.0077 → 0.9901   ✗  'The capital of Jamaica is'
+1    0.1830 → 0.0000   0.0145 → 0.9868   ✗  "Bob Marley's house is in the city of"
+2    0.5181 → 0.0000   0.0001 → 0.9459   ✓  'William Blake was an English'
+3    0.1570 → 0.0001   0.0041 → 0.9269   ✓  'The art movement Cubism started in the year'
+4    0.8585 → 0.0000   0.0414 → 0.9987   ✓  'The Beatles are a band from the city of'
+5    0.8381 → 0.0000   0.0027 → 0.9893   ✓  'The River Thames is in the city of'
+6    0.1982 → 0.0000   0.0060 → 0.9995   ✓  'Big Ben is located in the city of'
+7    0.3310 → 0.0004   0.0303 → 0.9953   ✗  "Arsenal's Football stadium is called"
+8    0.7099 → 0.0000   0.0002 → 0.9730   ✓  'Humans first landed on the moon in'
+9    0.2500 → 0.0000   0.0028 → 0.8935   ✓  'The capital of Spain is'

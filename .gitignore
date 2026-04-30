@@ -1,0 +1,21 @@
+.venv/
+/models
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment Secrets
+.env
+
+# OS & Editor
+.DS_Store
+.vscode/
+
+# Track experiment artifacts (small text logs, results.md, figures)
+# but exclude the large cached covariance tensors
+artifacts/covariance/
+artifacts/**/*.pt
+artifacts/**/*.bin

@@ -1,0 +1,434 @@
+"""
+rome_edit.py
+
+Phase 2-3: Apply a ROME edit to GPT-2-XL.
+
+Steps:
+  1. Compute k*    — MLP input at target layer for the last subject token
+  2. Compute C^-1  — inverse covariance of MLP keys at that layer
+  3. Optimise delta — gradient descent to find MLP output that predicts new answer
+  4. Apply rank-1 update to c_proj weight at target layer
+
+Usage:
+    uv run rome_edit.py
+"""
+
+import torch
+import torch.nn.functional as F
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from util_gpt_inference import generate
+
+MODEL_DIR = "./models/gpt2-xl"
+DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
+
+# --- Edit specification ---
+PROMPT = "The Eiffel Tower is located in the city of"
+SUBJECT = " Eiffel Tower"
+TARGET_OLD = " Paris"
+TARGET_NEW = " Rome"
+
+# --- From causal trace ---
+# Paper finds layers 15-25 for GPT-2-XL factual associations.
+# Update this based on your causal_trace.py results.
+LAYER = 17
+
+# --- Hyperparameters ---
+N_OPTIM_STEPS = 20
+LR = 5e-1
+WEIGHT_DECAY_FACTOR = 0.5
+COV_N_SAMPLES = 200
+KL_FACTOR = 0.0625
+CLAMP_NORM_FACTOR = 4  # delta norm capped at this × target_init norm
+
+# Set True for a fast run (~2 min). Set False for proper covariance (~15 min).
+SKIP_COVARIANCE = False
+
+
+# ---------------------------------------------------------------------------
+# Utilities
+# ---------------------------------------------------------------------------
+
+def load():
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
+    model = AutoModelForCausalLM.from_pretrained(MODEL_DIR).to(DEVICE)
+    model.eval()
+    return model, tokenizer
+
+
+def get_subject_token_range(prompt, subject, tokenizer):
+    """Return (start, end) indices of subject tokens in the tokenised prompt."""
+    prompt_ids = tokenizer.encode(prompt)
+
+    # Try exact subject first, then fall back to leading-space variant.
+    # (Context templates may prepend text, turning "Bob" into " Bob" tokenisation.)
+    candidates = [subject]
+    if not subject.startswith(" "):
+        candidates.append(" " + subject)
+
+    for subj in candidates:
+        subject_ids = tokenizer.encode(subj)
+        for i in range(len(prompt_ids) - len(subject_ids) + 1):
+            if prompt_ids[i : i + len(subject_ids)] == subject_ids:
+                return i, i + len(subject_ids)
+
+    raise ValueError(
+        f"Subject tokens not found in prompt.\n"
+        f"  prompt:      {prompt!r}\n"
+        f"  subject:     {subject!r}\n"
+        f"  prompt_ids:  {prompt_ids}\n"
+        f"  subject_ids: {subject_ids}"
+    )
+
+
+def top_predictions(model, tokenizer, prompt, n=5):
+    """Return top-n predictions and P(target) for a prompt."""
+    input_ids = tokenizer(prompt, return_tensors="pt").input_ids.to(DEVICE)
+    with torch.no_grad():
+        logits = model(input_ids).logits
+    probs = F.softmax(logits[0, -1], dim=-1)
+    top = torch.topk(probs, n)
+    results = []
+    for i in range(n):
+        tok = tokenizer.decode(top.indices[i])
+        results.append((tok, top.values[i].item()))
+    return results, probs
+
+
+# ---------------------------------------------------------------------------
+# Step 1: Compute k* — MLP key for the subject
+# ---------------------------------------------------------------------------
+
+def compute_k_star(model, tokenizer, prompt, subject, layer, context_templates=None):
+    """
+    k* = the input to c_proj at the target layer, at the last subject token,
+    averaged across multiple context templates for a stable representation.
+
+    c_proj is the MLP down-projection: [6400] -> [1600].
+    Its input is the post-GELU activation from c_fc.
+    k* has shape [6400] — the MLP intermediate dimension.
+    """
+    if context_templates is None:
+        context_templates = ["{}"]
+
+    all_keys = []
+
+    for template in context_templates:
+        full_prompt = template.format(prompt)
+        input_ids = tokenizer(full_prompt, return_tensors="pt").input_ids.to(DEVICE)
+        subject_range = get_subject_token_range(full_prompt, subject, tokenizer)
+        last_subj = subject_range[1] - 1
+
+        captured = {}
+
+        def hook(module, inp, out):
+            captured["k"] = inp[0][0, last_subj].detach().clone()
+
+        handle = model.transformer.h[layer].mlp.c_proj.register_forward_hook(hook)
+        with torch.no_grad():
+            model(input_ids)
+        handle.remove()
+
+        all_keys.append(captured["k"])
+
+    # Average across all templates
+    k_star = torch.stack(all_keys).mean(0)
+    return k_star
+
+
+# ---------------------------------------------------------------------------
+# Step 2: Compute C^-1 — inverse covariance of MLP keys
+# ---------------------------------------------------------------------------
+
+def compute_inv_covariance(model, tokenizer, layer, n_samples=200):
+    """
+    C = E[k k^T] at the target layer's c_proj input, estimated over
+    random text generated by the model itself.
+
+    Returns C^-1, shape [6400, 6400].
+
+    If SKIP_COVARIANCE is True, returns identity (faster, less precise edit).
+    """
+    d = model.config.n_inner or 4 * model.config.n_embd  # 6400 for GPT-2-XL
+
+    if SKIP_COVARIANCE:
+        print("  Skipping covariance — using identity matrix.")
+        return torch.eye(d, device=DEVICE, dtype=torch.float32)
+
+    print(f"  Collecting {n_samples} samples...")
+    C = torch.zeros(d, d, device=DEVICE, dtype=torch.float32)
+    total_tokens = 0
+
+    for i in range(n_samples):
+        # Generate random text from the model itself
+        start_ids = tokenizer(
+            tokenizer.eos_token, return_tensors="pt"
+        ).input_ids.to(DEVICE)
+        with torch.no_grad():
+            gen_ids = model.generate(
+                start_ids,
+                max_new_tokens=20,
+                do_sample=True,
+                temperature=1.0,
+                pad_token_id=tokenizer.eos_token_id,
+            )
+
+        # Collect MLP inputs at target layer for every token in the generated text
+        keys = []
+
+        def hook(module, inp, out):
+            keys.append(inp[0][0].detach().float())  # [seq_len, 6400]
+
+        handle = model.transformer.h[layer].mlp.c_proj.register_forward_hook(hook)
+        with torch.no_grad():
+            model(gen_ids)
+        handle.remove()
+
+        if keys:
+            k = keys[0]  # [seq_len, 6400]
+            C += k.T @ k  # accumulate outer products: [6400, 6400]
+            total_tokens += k.shape[0]
+
+        if (i + 1) % 50 == 0:
+            print(f"    {i + 1}/{n_samples}...")
+
+    C /= total_tokens
+    print(f"  Done ({total_tokens} tokens). Inverting...")
+
+    # Regularise: C may be near-singular with few samples relative to d=6400
+    C_reg = C + 1e-4 * torch.eye(d, device=DEVICE)
+
+    # torch.inverse may not work on MPS — fall back to CPU if needed
+    try:
+        C_inv = torch.inverse(C_reg)
+    except RuntimeError:
+        print("  (Falling back to CPU for matrix inversion)")
+        C_inv = torch.inverse(C_reg.cpu()).to(DEVICE)
+
+    print(f"  C^-1 computed.")
+    return C_inv
+
+
+# ---------------------------------------------------------------------------
+# Step 3: Optimise delta
+# ---------------------------------------------------------------------------
+
+def optimise_delta(model, tokenizer, prompt, subject, target_new, layer, context_templates=None):
+    """
+    Find delta (shape [1600]) such that adding it to the MLP output at the
+    subject position at layer L makes the model predict target_new.
+
+    Returns (target, target_init):
+      target_init = original MLP output at that position, shape [1600]
+      target = target_init + delta, shape [1600]
+    """
+    if context_templates is None:
+        context_templates = ["{}"]
+    
+    target_ids = tokenizer(target_new, return_tensors="pt").input_ids[0].to(DEVICE)
+
+    # Two prompts: the rewriting prompt and the KL prompt, batched together
+    rewriting_prompts = [t.format(prompt) for t in context_templates]
+    kl_prompt = f"{subject} is a"
+    all_prompts = rewriting_prompts + [kl_prompt]
+    n_rewrite = len(rewriting_prompts)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    input_tok = tokenizer(all_prompts, return_tensors="pt", padding=True).to(DEVICE)
+
+    # Find the subject token position in each prompt (differs because of padding/length)
+    lookup_idxs = []
+    for p in all_prompts:
+        subj_range = get_subject_token_range(p, subject, tokenizer)
+        lookup_idxs.append(subj_range[1] - 1)  # last subject token
+
+    n_embd = model.config.n_embd  # 1600
+
+    # delta is the ONLY learnable parameter in the entire ROME pipeline
+    delta = torch.zeros(n_embd, device=DEVICE, requires_grad=True)
+    opt = torch.optim.Adam([delta], lr=LR)
+
+    # Freeze every model parameter — gradients only flow to delta
+    for p in model.parameters():
+        p.requires_grad_(False)
+
+    target_init = None
+    kl_distr_init = None
+
+    for step in range(N_OPTIM_STEPS):
+        opt.zero_grad()
+
+        # Hook: add delta to MLP output at the subject position for EACH sequence
+        def make_hook():
+            def hook(module, inp, out):
+                nonlocal target_init
+                if target_init is None:
+                    # Capture original MLP output from the rewriting prompt (sequence 0)
+                    target_init = out[0, lookup_idxs[0]].detach().clone()
+                modified = out.clone()
+                for i, idx in enumerate(lookup_idxs):
+                    modified[i, idx] += delta
+                return modified
+
+            return hook
+
+        handle = model.transformer.h[layer].mlp.register_forward_hook(make_hook())
+        # NO torch.no_grad() — gradients must flow through delta
+        logits = model(**input_tok).logits
+        handle.remove()
+
+        # NLL loss: from rewriting prompt (sequence 0), last token position
+        last_real_idxs = input_tok["attention_mask"][:n_rewrite].sum(dim=1) - 1
+        rewrite_logits = logits[torch.arange(n_rewrite), last_real_idxs]
+        log_probs = F.log_softmax(rewrite_logits, dim=-1)
+        nll_loss = -log_probs[:, target_ids[0]].mean()
+
+        # KL loss: from KL prompt (sequence 1), actual last non-pad token
+        kl_last_idx = input_tok["attention_mask"][n_rewrite].sum() - 1
+        kl_logits = logits[n_rewrite, kl_last_idx]
+        kl_log_probs = F.log_softmax(kl_logits, dim=-1)
+        if kl_distr_init is None:
+            kl_distr_init = kl_log_probs.detach().clone()
+        kl_loss = KL_FACTOR * F.kl_div(
+            kl_distr_init, kl_log_probs, log_target=True, reduction="batchmean"
+        )
+
+        # Weight decay on delta
+        wd_loss = WEIGHT_DECAY_FACTOR * (delta.norm() / target_init.norm() ** 2)
+
+        loss = nll_loss + kl_loss + wd_loss
+
+        p_target = torch.exp(-nll_loss).item()
+        print(
+            f"    Step {step:2d}  loss={loss.item():.4f}  "
+            f"nll={nll_loss.item():.4f}  kl={kl_loss.item():.4f}  "
+            f"wd={wd_loss.item():.6f}  P({target_new.strip()})={p_target:.4f}"
+        )
+
+        if loss.item() < 0.05:
+            print(f"    Converged at step {step}.")
+            break
+
+        if step < N_OPTIM_STEPS - 1:
+            loss.backward()
+            opt.step()
+
+            # Clamp delta to prevent overshooting
+            max_norm = CLAMP_NORM_FACTOR * target_init.norm()
+            if delta.norm() > max_norm:
+                with torch.no_grad():
+                    delta[...] = delta * max_norm / delta.norm()
+
+    target = target_init + delta.detach()
+    return target, target_init
+
+
+# ---------------------------------------------------------------------------
+# Step 4: Apply rank-1 update
+# ---------------------------------------------------------------------------
+
+def apply_edit(model, layer, k_star, C_inv, target, target_init):
+    """
+    Compute and apply:
+        ΔW = (target - target_init) (C^-1 k*)^T / (k*^T C^-1 k*)
+
+    to c_proj.weight at the target layer.
+
+    - target_init = W k* (current MLP output for subject)
+    - target = desired MLP output (from delta optimisation)
+    - k* = MLP input for subject, shape [6400]
+    - C^-1 = inverse key covariance, shape [6400, 6400]
+    """
+    # Left vector: C^-1 @ k*, normalised
+    left = (C_inv @ k_star).float()
+    left = left / left.norm()
+
+    # Right vector: (target - W k*) / (k* · left)
+    r = (target - target_init).float()  # [1600]
+    right = r / torch.dot(k_star, left)  # [1600]
+
+    # Rank-1 update: outer product [6400] x [1600] -> [6400, 1600]
+    upd = left.unsqueeze(1) @ right.unsqueeze(0)
+
+    # Apply to c_proj weight
+    # GPT-2 Conv1D stores weight as [in_features, out_features] = [6400, 1600]
+    W = model.transformer.h[layer].mlp.c_proj.weight
+
+    if upd.shape == W.shape:
+        W.data += upd
+    elif upd.T.shape == W.shape:
+        W.data += upd.T
+    else:
+        raise ValueError(f"Shape mismatch: update {upd.shape} vs weight {W.shape}")
+
+    print(f"  Update norm: {upd.norm().item():.4f}")
+
+CONTEXT_TEMPLATES = [
+    "{}",
+    "I have heard it said that {}",
+    "The final answer was {}",
+    "You might not know this, but {}",
+    "Experts have long maintained that {}",
+    "Some people believe that {}",
+    "According to recent reports, {}",
+    "It is widely known that {}",
+    "Historically speaking, {}",
+    "As a matter of fact, {}",
+]
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def edit():
+    print(f"Loading model to {DEVICE}...")
+    model, tokenizer = load()
+
+    print(f"\nEdit: '{PROMPT}' -> '{TARGET_NEW.strip()}'")
+    print(f"Subject: '{SUBJECT}', Layer: {LAYER}\n")
+
+    # Pre-edit check
+    print("--- Pre-edit ---")
+    preds, probs = top_predictions(model, tokenizer, PROMPT)
+    target_id = tokenizer.encode(TARGET_NEW)[0]
+    old_id = tokenizer.encode(TARGET_OLD)[0]
+    print(f"  P({TARGET_OLD.strip()}) = {probs[old_id].item():.4f}")
+    print(f"  P({TARGET_NEW.strip()}) = {probs[target_id].item():.4f}")
+    print(f"  Top 5: {preds}\n")
+
+    # Step 1: k*
+    print("--- Step 1: Computing k* ---")
+    k_star = compute_k_star(model, tokenizer, PROMPT, SUBJECT, LAYER, CONTEXT_TEMPLATES)
+    print(f"  shape: {k_star.shape}, norm: {k_star.norm():.4f}\n")
+
+    # Step 2: C^-1
+    print("--- Step 2: Computing C^-1 ---")
+    C_inv = compute_inv_covariance(model, tokenizer, LAYER, n_samples=COV_N_SAMPLES)
+    print()
+
+    # Step 3: delta
+    print("--- Step 3: Optimising delta ---")
+    target, target_init = optimise_delta(
+        model, tokenizer, PROMPT, SUBJECT, TARGET_NEW, LAYER, CONTEXT_TEMPLATES
+    )
+    print(f"  target_init norm: {target_init.norm():.4f}")
+    print(f"  target norm:      {target.norm():.4f}")
+    print(f"  delta norm:       {(target - target_init).norm():.4f}\n")
+
+    # Step 4: apply
+    print("--- Step 4: Applying rank-1 update ---")
+    apply_edit(model, LAYER, k_star, C_inv, target, target_init)
+    print()
+
+    # Post-edit check
+    print("--- Post-edit ---")
+    preds, probs = top_predictions(model, tokenizer, PROMPT)
+    print(f"  P({TARGET_OLD.strip()}) = {probs[old_id].item():.4f}")
+    print(f"  P({TARGET_NEW.strip()}) = {probs[target_id].item():.4f}")
+    print(f"  Top 5: {preds}\n")
+
+    return model, tokenizer
+
+
+if __name__ == "__main__":
+    edit()
